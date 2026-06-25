@@ -24,11 +24,42 @@ class TwigFactory {
         ]);
 
         $twig->addExtension(new \Twig\Extension\StringLoaderExtension());
-        if (YII_ENV === YII_ENV_DEV) {
+        if (defined('YII_ENV') && YII_ENV === YII_ENV_DEV) {
             $twig->addExtension(new \Twig\Extension\DebugExtension());
         }
 
         return $twig;
+    }
+
+    /**
+     * Twig syntax error class names across Twig 1.x and 2+/3+.
+     *
+     * @return string[]
+     */
+    public static function getSyntaxErrorClasses(): array
+    {
+        $classes = [];
+        if (class_exists(\Twig\Error\SyntaxError::class)) {
+            $classes[] = \Twig\Error\SyntaxError::class;
+        }
+        if (class_exists('Twig_Error_Syntax')) {
+            $classes[] = 'Twig_Error_Syntax';
+        }
+        return $classes;
+    }
+
+    /**
+     * @param \Throwable $exception
+     * @return bool
+     */
+    public static function isSyntaxError(\Throwable $exception): bool
+    {
+        foreach (self::getSyntaxErrorClasses() as $class) {
+            if ($exception instanceof $class) {
+                return true;
+            }
+        }
+        return false;
     }
 
     protected static function addGlobals($twig, $globals) {

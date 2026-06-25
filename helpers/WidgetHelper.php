@@ -1,6 +1,7 @@
 <?php
 namespace mozzler\base\helpers;
 
+use mozzler\base\components\TwigFactory;
 use yii\helpers\ArrayHelper;
 
 class WidgetHelper extends \yii\base\Component {
@@ -20,8 +21,11 @@ class WidgetHelper extends \yii\base\Component {
 			if (is_string($value) && strpos($value,'{{') !== false) {
 				try {
 					$value = $t->renderTwig($value, $data, $twigConfig);
-				} catch (\Twig_Error_Syntax $e) {
-					// An error occurred with the config, so log a warning message
+				} catch (\Throwable $e) {
+					if (!TwigFactory::isSyntaxError($e)) {
+						throw $e;
+					}
+					// -- An error occurred with the config, so log a warning message
 					\Yii::warning("Error occurred templatifying a widget configuration. Value is '{$value}' and error is '{$e->getMessage()}'");
 				}
 			} else if (is_array($value) && sizeof($value) > 0) {

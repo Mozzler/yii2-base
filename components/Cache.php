@@ -40,6 +40,7 @@ use yii\base\Component;
  * ```
  *
  * @see \mozzler\base\components\MozzlerCache
+ * @see \mozzler\base\components\FrameworkCache For Yii CacheInterface consumers (e.g. UrlManager)
  */
 class Cache extends Component {
 
@@ -62,7 +63,6 @@ class Cache extends Component {
 			'cacheCollection' => $this->cacheCollection
 		]);
 //        $this->ensureIndexes(); // Use the `./yii deploy/sync` CLI command instead
-        $this->ensureRbacDisabled();
 	}
 
 	public function get($namespace, $key) {
@@ -129,14 +129,5 @@ class Cache extends Component {
 	public function ensureIndexes() {
 		$this->cache->ensureIndexes();
 	}
-
-    /**
-     * If RBAC is enabled, ignore the app.cache collection
-     */
-    private function ensureRbacDisabled() {
-        if (isset(\Yii::$app->rbac)) {
-            \Yii::$app->rbac->ignoreCollection($this->cacheCollection);
-        }
-    }
 
 }
