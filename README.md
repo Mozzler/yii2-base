@@ -6,6 +6,34 @@ This might mean it's not backwards compatible.
 
 If you want to use an older version of Yii2 and Twig then use the tag '2025-08-29th-before-twig-updates'
 
+## Flysystem 3 / creocoder 2.0 (tag `2.2.0`)
+
+From **2.2.0**, mozzler/yii2-base requires **League Flysystem 3** via `creocoder/yii2-flysystem` **^2.0@beta**.
+
+Breaking API changes in mozzler base:
+
+| Flysystem 1.x (old) | Flysystem 3.x (2.2.0+) |
+| ------------------- | ---------------------- |
+| `$fs->has($path)` | `$fs->fileExists($path)` |
+| `$fs->getSize($path)` | `$fs->fileSize($path)` |
+| `$fs->getMimetype($path)` | `$fs->mimeType($path)` |
+| `AdapterInterface::VISIBILITY_*` | `League\Flysystem\Visibility::*` |
+| `writeStream()` returns bool | `writeStream()` throws on failure |
+
+Projects on **Google Cloud Storage with uniform bucket-level access** should extend `FileUploadBehaviour` and override `buildWriteConfig()` (or set `fileInfo['visibility'] => null`) so ACLs are not sent per object.
+
+If you need Flysystem 1.x / creocoder 0.9.x, stay on tag **`2.1`** (or earlier).
+
+Composer requirements for consuming apps (in addition to mozzler/yii2-base):
+
+```json
+"creocoder/yii2-flysystem": "^2.0@beta",
+"league/flysystem": "^3.0",
+"league/flysystem-aws-s3-v3": "^3.0"
+```
+
+Add `league/flysystem-google-cloud-storage` when using GCS.
+
 ## Installation
 
 Add the following to your `config/params.php`:

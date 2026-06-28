@@ -8,7 +8,8 @@ use mozzler\base\models\File;
 use yii\base\Behavior;
 use yii\base\Event;
 use yii\db\BaseActiveRecord;
-use League\Flysystem\AdapterInterface;
+use League\Flysystem\UnableToCheckExistence;
+use League\Flysystem\Visibility;
 use yii\helpers\ArrayHelper;
 use yii\helpers\VarDumper;
 
@@ -223,39 +224,73 @@ class FileUploadBehaviour extends Behavior
 
     /**
      * @param bool $visibilityPrivate
-     * @return string
+     * @return string|null
      * Based on a Boolean where true === Private which is the default
      *
-     * NB: If the fileInfo['visibility'] field is set, we use that instead of using the response from this
+     * NB: If the fileInfo['visibility'] field is set, we use that instead of using the response from this.
+     * Set fileInfo['visibility'] to null to omit visibility on write (needed for some GCS uniform-bucket-level-access buckets).
      */
     public static function getVisibility($visibilityPrivate = true)
     {
-        return $visibilityPrivate ? AdapterInterface::VISIBILITY_PRIVATE : AdapterInterface::VISIBILITY_PUBLIC; // Defaults to Private
+        return $visibilityPrivate ? Visibility::PRIVATE : Visibility::PUBLIC; // Defaults to Private
     }
 
-    public static function saveFile($fileModel, $fileInfo, $filepath, $visibility = AdapterInterface::VISIBILITY_PRIVATE)
+    /**
+     * Build Flysystem 3 write config. Override in app behaviours for GCS UBLA or other adapters.
+     */
+    public static function buildWriteConfig($filesystem, string $filepath, $visibility): array
+    {
+        if ($visibility === null || $visibility === '') {
+            return [];
+        }
+
+        $config = ['visibility' => $visibility];
+        if ($visibility === 'private' || $visibility === Visibility::PRIVATE) {
+            $config['visibility'] = Visibility::PRIVATE;
+        } elseif ($visibility === 'public' || $visibility === Visibility::PUBLIC) {
+            $config['visibility'] = Visibility::PUBLIC;
+        }
+
+        return $config;
+    }
+
+    public static function cloudFileExists($filesystem, string $filepath): bool
+    {
+        try {
+            return (bool)$filesystem->fileExists($filepath);
+        } catch (UnableToCheckExistence $exception) {
+            \Yii::$app->t::logAnException($exception);
+            return false;
+        }
+    }
+
+    public static function saveFile($fileModel, $fileInfo, $filepath, $visibility = Visibility::PRIVATE)
     {
         // -- Save the file
         $fs = $fileModel->getFilesystem();
-        $exists = $fs->has($filepath);
+        $exists = self::cloudFileExists($fs, $filepath);
         if (!$exists) {
             // ----------------------------------
             //   Save the file
             // ----------------------------------
             $stream = fopen($fileInfo['tmp_name'], 'r+'); // Read from the locally saved file
-            // As per https://flysystem.thephpleague.com/v1/docs/usage/filesystem-api/
-            $writeSuccess = $fs->writeStream($filepath, $stream, ['visibility' => $visibility]); // Save to the filesystem (locally, Amazon S3... Whatever you've defined)
-            if ($writeSuccess) {
+            try {
+                $fs->writeStream($filepath, $stream, self::buildWriteConfig($fs, $filepath, $visibility));
                 \Yii::info("Uploaded file " . VarDumper::export(['filepath' => $filepath, 'visibility' => $visibility, 'fileModel' => $fileModel->ident(), 'fileInfo' => $fileInfo]));
-            } else {
-                \Yii::$app->t::logAnException(new BaseException("saveFile() Unable to write {$filepath} for {$fileModel->ident()} to stream, file not uploaded to the cloud", 500, null, [
+                return true;
+            } catch (\Throwable $exception) {
+                \Yii::$app->t::logAnException(new BaseException("saveFile() Unable to write {$filepath} for {$fileModel->ident()} to stream, file not uploaded to the cloud", 500, $exception, [
                     'filepath' => $filepath,
                     'visibility' => $visibility,
                     'fileModel' => \Yii::$app->t::exportModels($fileModel),
                     'fileInfo' => $fileInfo,
                 ]));
+                return false;
+            } finally {
+                if (is_resource($stream)) {
+                    fclose($stream);
+                }
             }
-            return $writeSuccess;
         } else {
             // This is a duplicate file
             \Yii::warning("This is a duplicate file, you've already uploaded {$filepath}");
@@ -271,13 +306,16 @@ class FileUploadBehaviour extends Behavior
         // Use the FlySystem that's been defined
         $fs = $fileModel->getFilesystem();
 
-        $exists = $fs->has($fileModel->filepath);
+        $exists = self::cloudFileExists($fs, $fileModel->filepath);
         if ($exists) {
-            $deleted = $fs->delete($fileModel->filepath);
-            \Yii::warning("Deleted file {$fileModel->filepath} based on the File ID: {$fileModel->getId()}");
-            // Note: There could be other file documents pointing to the same file (multiple uploads of the same file).
-            // Might need to delete the other duplicate File entries? (If so, trigger that in the FileController actionDelete method, not here)
-            return $deleted;
+            try {
+                $fs->delete($fileModel->filepath);
+                \Yii::warning("Deleted file {$fileModel->filepath} based on the File ID: {$fileModel->getId()}");
+                return true;
+            } catch (\Throwable $exception) {
+                \Yii::$app->t::logAnException($exception);
+                return false;
+            }
         } else {
             \Yii::error("Can't find so thus can't delete {$fileModel->filepath}");
         }

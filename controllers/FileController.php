@@ -7,6 +7,9 @@ use mozzler\base\controllers\ModelController as BaseController;
 use mozzler\base\exceptions\BaseException;
 use mozzler\base\models\behaviors\FileUploadBehaviour;
 use mozzler\base\models\File;
+use League\Flysystem\UnableToCheckExistence;
+use League\Flysystem\UnableToReadFile;
+use League\Flysystem\UnableToRetrieveMetadata;
 use yii\helpers\ArrayHelper;
 use yii\helpers\UnsetArrayValue;
 use yii\helpers\VarDumper;
@@ -165,16 +168,46 @@ class FileController extends BaseController
             throw new \yii\web\NotFoundHttpException("File with ID {$fileId} not found");
         }
         $fs = $fileModel->getFilesystem();
-        $exists = $fs->has($fileModel->filepath);
+        try {
+            $exists = (bool)$fs->fileExists($fileModel->filepath);
+        } catch (UnableToCheckExistence $exception) {
+            \Yii::$app->t::logAnException($exception);
+            $exists = false;
+        }
         if (!$exists) {
             throw new \yii\web\NotFoundHttpException("File with Id {$fileId} not found");
         }
 
-        $handle = $fs->readStream($fileModel->filepath);
+        try {
+            $handle = $fs->readStream($fileModel->filepath);
+        } catch (UnableToReadFile $exception) {
+            \Yii::$app->t::logAnException($exception);
+            throw new \yii\web\NotFoundHttpException("File with Id {$fileId} not found");
+        }
+
+        $cloudFileSize = $fileModel->size;
+        if (empty($cloudFileSize)) {
+            try {
+                $cloudFileSize = (int)$fs->fileSize($fileModel->filepath);
+            } catch (UnableToRetrieveMetadata $exception) {
+                \Yii::$app->t::logAnException($exception);
+            }
+        }
+
+        $mimeType = $fileModel->mimeType;
+        if (empty($mimeType)) {
+            try {
+                $mimeType = $fs->mimeType($fileModel->filepath);
+            } catch (UnableToRetrieveMetadata $exception) {
+                \Yii::$app->t::logAnException($exception);
+                $mimeType = 'application/octet-stream';
+            }
+        }
+
         $options = [
-            'size' => empty($fileModel->size) ? $fs->getSize($fileModel->filepath) : $fileModel->size,
+            'size' => $cloudFileSize,
             'inline' => true, // Show the file in the browser (assuming it's an image, or something)
-            'mimeType' => empty($fileModel->mimeType) ? $fs->getMimetype($fileModel->filepath) : $fileModel->mimeType
+            'mimeType' => $mimeType,
         ];
         if ('application/octet-stream' === $options['mimeType']) {
             $options['inline'] = false; // Don't show unknown files in the browser, force the user to try and download them
